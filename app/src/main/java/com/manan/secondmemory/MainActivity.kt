@@ -25,8 +25,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import java.util.Locale
+import androidx.lifecycle.lifecycleScope
+import com.manan.secondmemory.data.DatabaseProvider
+import com.manan.secondmemory.data.Memory
+import com.manan.secondmemory.data.MemoryRepository
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
+
+    private lateinit var memoryRepository: MemoryRepository
 
     private var recognizer: SpeechRecognizer? = null
     private var tts: TextToSpeech? = null
@@ -50,6 +57,8 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
 
         // Initialize Android TTS
         tts = TextToSpeech(this, this)
+        val database = DatabaseProvider.getDatabase(this)
+        memoryRepository = MemoryRepository(database.memoryDao())
 
         setContent {
 
@@ -103,11 +112,53 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                 ) {
                     Text("TEST LOCAL TTS")
                 }
+                Button(
+                    onClick = {
+
+                        lifecycleScope.launch {
+
+                            val memory = Memory(
+                                text = "I left my ID card on the desk",
+                                type = "memory",
+                                timestamp = System.currentTimeMillis()
+                            )
+
+                            memoryRepository.insertMemory(memory)
+
+                            status.value = "✅ Test memory saved!"
+                        }
+                    },
+                    modifier = Modifier.padding(top = 12.dp)
+                ) {
+                    Text("TEST MEMORY")
+                }
+                Button(
+                    onClick = {
+                        lifecycleScope.launch {
+
+                            val memories = memoryRepository.getAllMemories()
+
+                            if (memories.isEmpty()) {
+                                status.value = "No memories found"
+                            } else {
+                                result.value = memories.joinToString("\n\n") {
+                                    "${it.type}: ${it.text}"
+                                }
+
+                                status.value = "✅ Loaded ${memories.size} memories"
+                            }
+                        }
+                    },
+                    modifier = Modifier.padding(top = 12.dp)
+                ) {
+                    Text("TEST LOAD MEMORIES")
+                }
 
                 Text(
                     text = currentResult.value,
                     modifier = Modifier.padding(20.dp)
                 )
+
             }
         }
     }
