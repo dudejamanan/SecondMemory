@@ -30,6 +30,7 @@ import com.manan.secondmemory.data.DatabaseProvider
 import com.manan.secondmemory.data.Memory
 import com.manan.secondmemory.data.MemoryRepository
 import kotlinx.coroutines.launch
+import androidx.compose.material3.OutlinedTextField
 
 class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
 
@@ -40,6 +41,8 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
 
     private var status = mutableStateOf("Starting...")
     private var result = mutableStateOf("")
+
+    private var searchQuery = mutableStateOf("")
 
     private val permissionLauncher =
         registerForActivityResult(
@@ -80,6 +83,16 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                     text = currentStatus.value,
                     modifier = Modifier.padding(20.dp)
                 )
+                OutlinedTextField(
+                    value = searchQuery.value,
+                    onValueChange = {
+                        searchQuery.value = it
+                    },
+                    label = {
+                        Text("Ask your memory")
+                    },
+                    modifier = Modifier.padding(bottom = 12.dp)
+                )
 
                 Button(
                     onClick = {
@@ -102,6 +115,45 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                     }
                 ) {
                     Text("REMEMBER")
+                }
+
+
+                Button(
+                    onClick = {
+
+                        lifecycleScope.launch {
+
+                            val query = searchQuery.value.trim()
+
+                            if (query.isEmpty()) {
+                                status.value = "Please enter something to search"
+                                return@launch
+                            }
+
+                            status.value = "Searching memory..."
+
+                            val memories =
+                                memoryRepository.searchMemories(query)
+
+                            if (memories.isEmpty()) {
+
+                                result.value = ""
+                                status.value = "❌ No memories found"
+
+                            } else {
+
+                                result.value =
+                                    memories.joinToString("\n\n") {
+                                        "🧠 ${it.text}"
+                                    }
+
+                                status.value =
+                                    "✅ Found ${memories.size} memory(s)"
+                            }
+                        }
+                    }
+                ) {
+                    Text("ASK MEMORY")
                 }
 
                 Button(
