@@ -101,7 +101,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                         }
                     }
                 ) {
-                    Text("TEST LOCAL STT")
+                    Text("REMEMBER")
                 }
 
                 Button(
@@ -269,14 +269,28 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
 
                     if (!matches.isNullOrEmpty()) {
 
-                        result.value = matches[0]
+                        val spokenText = matches[0]
 
-                        status.value = "✅ STT done"
+                        result.value = spokenText
+
+                        status.value = "Saving memory..."
+
+                        lifecycleScope.launch {
+
+                            val memory = Memory(
+                                text = spokenText,
+                                type = "memory",
+                                timestamp = System.currentTimeMillis()
+                            )
+
+                            memoryRepository.insertMemory(memory)
+
+                            status.value = "🧠 Memory saved!"
+                        }
 
                     } else {
 
-                        status.value =
-                            "No speech detected"
+                        status.value = "No speech detected"
                     }
                 }
 
