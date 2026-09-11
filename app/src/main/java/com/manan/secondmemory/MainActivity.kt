@@ -1,14 +1,8 @@
 package com.manan.secondmemory
 
 import android.Manifest
-import android.content.Intent
 import android.content.pm.PackageManager
-import android.os.Build
 import android.os.Bundle
-import android.speech.RecognitionListener
-import android.speech.RecognizerIntent
-import android.speech.SpeechRecognizer
-import android.speech.tts.TextToSpeech
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -17,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -24,22 +19,24 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
-import java.util.Locale
 import androidx.lifecycle.lifecycleScope
 import com.manan.secondmemory.data.DatabaseProvider
 import com.manan.secondmemory.data.Memory
 import com.manan.secondmemory.data.MemoryRepository
+import com.manan.secondmemory.speech.LocalSpeechRecognizer
+import com.manan.secondmemory.speech.LocalTextToSpeech
 import kotlinx.coroutines.launch
-import androidx.compose.material3.OutlinedTextField
 
-class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
+class MainActivity : ComponentActivity() {
 
     private lateinit var memoryRepository: MemoryRepository
 
-    private var recognizer: SpeechRecognizer? = null
-    private var tts: TextToSpeech? = null
+    private lateinit var speechRecognizer: LocalSpeechRecognizer
+
+    private lateinit var textToSpeech: LocalTextToSpeech
 
     private var status = mutableStateOf("Starting...")
+
     private var result = mutableStateOf("")
 
     private var searchQuery = mutableStateOf("")
@@ -48,53 +45,107 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         registerForActivityResult(
             ActivityResultContracts.RequestPermission()
         ) { granted ->
+
             if (granted) {
-                status.value = "Microphone permission granted"
+
+                status.value =
+                    "Microphone permission granted"
+
             } else {
-                status.value = "Microphone permission denied"
+
+                status.value =
+                    "Microphone permission denied"
             }
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+
         super.onCreate(savedInstanceState)
 
-        // Initialize Android TTS
-        tts = TextToSpeech(this, this)
-        val database = DatabaseProvider.getDatabase(this)
-        memoryRepository = MemoryRepository(database.memoryDao())
+        // --------------------------------------------
+        // Initialize speech systems
+        // --------------------------------------------
+
+        speechRecognizer =
+            LocalSpeechRecognizer(this)
+
+        textToSpeech =
+            LocalTextToSpeech(this)
+
+        // --------------------------------------------
+        // Initialize database
+        // --------------------------------------------
+
+        val database =
+            DatabaseProvider.getDatabase(this)
+
+        memoryRepository =
+            MemoryRepository(database.memoryDao())
+
+        // --------------------------------------------
+        // UI
+        // --------------------------------------------
 
         setContent {
 
-            // Keep Compose observing our state
-            val currentStatus = remember { status }
-            val currentResult = remember { result }
+            val currentStatus =
+                remember { status }
+
+            val currentResult =
+                remember { result }
+
+            val currentSearchQuery =
+                remember { searchQuery }
 
             Column(
+
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(24.dp),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally
+
+                verticalArrangement =
+                    Arrangement.Center,
+
+                horizontalAlignment =
+                    Alignment.CenterHorizontally
+
             ) {
 
                 Text("SECOND MEMORY")
 
                 Text(
                     text = currentStatus.value,
-                    modifier = Modifier.padding(20.dp)
+                    modifier =
+                        Modifier.padding(20.dp)
                 )
+
+                // --------------------------------
+                // Search field
+                // --------------------------------
+
                 OutlinedTextField(
-                    value = searchQuery.value,
+
+                    value =
+                        currentSearchQuery.value,
+
                     onValueChange = {
-                        searchQuery.value = it
+                        currentSearchQuery.value = it
                     },
+
                     label = {
                         Text("Ask your memory")
                     },
-                    modifier = Modifier.padding(bottom = 12.dp)
+
+                    modifier =
+                        Modifier.padding(bottom = 12.dp)
                 )
 
+                // --------------------------------
+                // REMEMBER
+                // --------------------------------
+
                 Button(
+
                     onClick = {
 
                         if (
@@ -110,279 +161,265 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
 
                         } else {
 
-                            testLocalSTT()
+                            rememberSomething()
                         }
                     }
+
                 ) {
+
                     Text("REMEMBER")
                 }
 
+                // --------------------------------
+                // ASK MEMORY
+                // --------------------------------
 
                 Button(
+
                     onClick = {
 
-                        lifecycleScope.launch {
+                        searchMemory()
 
-                            val query = searchQuery.value.trim()
+                    },
 
-                            if (query.isEmpty()) {
-                                status.value = "Please enter something to search"
-                                return@launch
-                            }
+                    modifier =
+                        Modifier.padding(top = 12.dp)
 
-                            status.value = "Searching memory..."
-
-                            val memories =
-                                memoryRepository.searchMemories(query)
-
-                            if (memories.isEmpty()) {
-
-                                result.value = ""
-                                status.value = "❌ No memories found"
-
-                            } else {
-
-                                result.value =
-                                    memories.joinToString("\n\n") {
-                                        "🧠 ${it.text}"
-                                    }
-
-                                status.value =
-                                    "✅ Found ${memories.size} memory(s)"
-                            }
-                        }
-                    }
                 ) {
+
                     Text("ASK MEMORY")
                 }
 
+                // --------------------------------
+                // TEST TTS
+                // --------------------------------
+
                 Button(
+
                     onClick = {
-                        testLocalTTS()
+
+                        textToSpeech.speak(
+                            "Hello. I am your second memory."
+                        )
+
+                        status.value =
+                            "🔊 Speaking..."
+
                     },
-                    modifier = Modifier.padding(top = 12.dp)
+
+                    modifier =
+                        Modifier.padding(top = 12.dp)
+
                 ) {
+
                     Text("TEST LOCAL TTS")
                 }
+
+                // --------------------------------
+                // TEST MEMORY
+                // --------------------------------
+
                 Button(
+
                     onClick = {
 
                         lifecycleScope.launch {
 
-                            val memory = Memory(
-                                text = "I left my ID card on the desk",
-                                type = "memory",
-                                timestamp = System.currentTimeMillis()
-                            )
+                            val memory =
+                                Memory(
 
-                            memoryRepository.insertMemory(memory)
+                                    text =
+                                        "I left my ID card on the desk",
 
-                            status.value = "✅ Test memory saved!"
+                                    type =
+                                        "memory",
+
+                                    timestamp =
+                                        System.currentTimeMillis()
+                                )
+
+                            memoryRepository
+                                .insertMemory(memory)
+
+                            status.value =
+                                "✅ Test memory saved!"
                         }
+
                     },
-                    modifier = Modifier.padding(top = 12.dp)
+
+                    modifier =
+                        Modifier.padding(top = 12.dp)
+
                 ) {
+
                     Text("TEST MEMORY")
                 }
+
+                // --------------------------------
+                // LOAD MEMORIES
+                // --------------------------------
+
                 Button(
+
                     onClick = {
-                        lifecycleScope.launch {
 
-                            val memories = memoryRepository.getAllMemories()
+                        loadAllMemories()
 
-                            if (memories.isEmpty()) {
-                                status.value = "No memories found"
-                            } else {
-                                result.value = memories.joinToString("\n\n") {
-                                    "${it.type}: ${it.text}"
-                                }
-
-                                status.value = "✅ Loaded ${memories.size} memories"
-                            }
-                        }
                     },
-                    modifier = Modifier.padding(top = 12.dp)
+
+                    modifier =
+                        Modifier.padding(top = 12.dp)
+
                 ) {
+
                     Text("TEST LOAD MEMORIES")
                 }
 
                 Text(
-                    text = currentResult.value,
-                    modifier = Modifier.padding(20.dp)
-                )
 
+                    text =
+                        currentResult.value,
+
+                    modifier =
+                        Modifier.padding(20.dp)
+                )
             }
         }
     }
 
-    // --------------------------------------------------
-    // TTS
-    // --------------------------------------------------
+    // ==================================================
+    // REMEMBER
+    // ==================================================
 
-    override fun onInit(statusCode: Int) {
+    private fun rememberSomething() {
 
-        if (statusCode == TextToSpeech.SUCCESS) {
+        speechRecognizer.startListening(
 
-            val result = tts?.setLanguage(Locale.US)
+            onStatus = { message ->
 
-            if (
-                result == TextToSpeech.LANG_MISSING_DATA ||
-                result == TextToSpeech.LANG_NOT_SUPPORTED
-            ) {
+                status.value = message
+            },
 
-                status.value = "❌ English TTS unavailable"
+            onResult = { spokenText ->
+
+                result.value =
+                    spokenText
+
+                status.value =
+                    "Saving memory..."
+
+                lifecycleScope.launch {
+
+                    val memory =
+                        Memory(
+
+                            text =
+                                spokenText,
+
+                            type =
+                                "memory",
+
+                            timestamp =
+                                System.currentTimeMillis()
+                        )
+
+                    memoryRepository
+                        .insertMemory(memory)
+
+                    status.value =
+                        "🧠 Memory saved!"
+                }
+            }
+        )
+    }
+
+    // ==================================================
+    // SEARCH MEMORY
+    // ==================================================
+
+    private fun searchMemory() {
+
+        lifecycleScope.launch {
+
+            val query =
+                searchQuery.value.trim()
+
+            if (query.isEmpty()) {
+
+                status.value =
+                    "Please enter something to search"
+
+                return@launch
+            }
+
+            status.value =
+                "Searching memory..."
+
+            val memories =
+                memoryRepository
+                    .searchMemories(query)
+
+            if (memories.isEmpty()) {
+
+                result.value = ""
+
+                status.value =
+                    "❌ No memories found"
 
             } else {
 
-                status.value = "✅ Local TTS ready"
-            }
+                result.value =
+                    memories.joinToString("\n\n") {
 
-        } else {
-
-            status.value = "❌ TTS initialization failed"
-        }
-    }
-
-    private fun testLocalTTS() {
-
-        val text =
-            "hello i am your second memory, i remember everything you forget."
-
-        status.value = "🔊 Speaking..."
-
-        tts?.speak(
-            text,
-            TextToSpeech.QUEUE_FLUSH,
-            null,
-            "second_memory_test"
-        )
-    }
-
-    // --------------------------------------------------
-    // LOCAL STT
-    // --------------------------------------------------
-
-    private fun testLocalSTT() {
-
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
-
-            status.value =
-                "On-device STT API unavailable"
-
-            return
-        }
-
-        val available =
-            SpeechRecognizer.isOnDeviceRecognitionAvailable(this)
-
-        if (!available) {
-
-            status.value =
-                "❌ On-device STT NOT available"
-
-            return
-        }
-
-        status.value =
-            "✅ On-device STT available. Listening..."
-
-        recognizer =
-            SpeechRecognizer.createOnDeviceSpeechRecognizer(this)
-
-        recognizer?.setRecognitionListener(
-            object : RecognitionListener {
-
-                override fun onReadyForSpeech(params: Bundle?) {
-                    status.value = "🎙️ Speak now..."
-                }
-
-                override fun onBeginningOfSpeech() {
-                    status.value = "🎙️ Listening..."
-                }
-
-                override fun onRmsChanged(rmsdB: Float) {}
-
-                override fun onBufferReceived(buffer: ByteArray?) {}
-
-                override fun onEndOfSpeech() {
-                    status.value = "Processing..."
-                }
-
-                override fun onError(error: Int) {
-                    status.value = "STT error: $error"
-                }
-
-                override fun onResults(results: Bundle?) {
-
-                    val matches =
-                        results?.getStringArrayList(
-                            SpeechRecognizer.RESULTS_RECOGNITION
-                        )
-
-                    if (!matches.isNullOrEmpty()) {
-
-                        val spokenText = matches[0]
-
-                        result.value = spokenText
-
-                        status.value = "Saving memory..."
-
-                        lifecycleScope.launch {
-
-                            val memory = Memory(
-                                text = spokenText,
-                                type = "memory",
-                                timestamp = System.currentTimeMillis()
-                            )
-
-                            memoryRepository.insertMemory(memory)
-
-                            status.value = "🧠 Memory saved!"
-                        }
-
-                    } else {
-
-                        status.value = "No speech detected"
+                        "🧠 ${it.text}"
                     }
-                }
 
-                override fun onPartialResults(
-                    partialResults: Bundle?
-                ) {}
-
-                override fun onEvent(
-                    eventType: Int,
-                    params: Bundle?
-                ) {}
+                status.value =
+                    "✅ Found ${memories.size} memory(s)"
             }
-        )
-
-        val intent = Intent(
-            RecognizerIntent.ACTION_RECOGNIZE_SPEECH
-        ).apply {
-
-            putExtra(
-                RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
-            )
-
-            putExtra(
-                RecognizerIntent.EXTRA_PARTIAL_RESULTS,
-                false
-            )
         }
-
-        recognizer?.startListening(intent)
     }
+
+    // ==================================================
+    // LOAD ALL MEMORIES
+    // ==================================================
+
+    private fun loadAllMemories() {
+
+        lifecycleScope.launch {
+
+            val memories =
+                memoryRepository
+                    .getAllMemories()
+
+            if (memories.isEmpty()) {
+
+                status.value =
+                    "No memories found"
+
+            } else {
+
+                result.value =
+                    memories.joinToString("\n\n") {
+
+                        "${it.type}: ${it.text}"
+                    }
+
+                status.value =
+                    "✅ Loaded ${memories.size} memories"
+            }
+        }
+    }
+
+    // ==================================================
+    // CLEANUP
+    // ==================================================
 
     override fun onDestroy() {
 
-        recognizer?.destroy()
-        recognizer = null
+        speechRecognizer.destroy()
 
-        tts?.stop()
-        tts?.shutdown()
-        tts = null
+        textToSpeech.shutdown()
 
         super.onDestroy()
     }
