@@ -26,6 +26,11 @@ import com.manan.secondmemory.data.MemoryRepository
 import com.manan.secondmemory.speech.LocalSpeechRecognizer
 import com.manan.secondmemory.speech.LocalTextToSpeech
 import kotlinx.coroutines.launch
+import com.manan.secondmemory.ai.LocalLLM
+
+
+import com.manan.secondmemory.assistant.MemoryAssistant
+
 
 class MainActivity : ComponentActivity() {
 
@@ -40,6 +45,11 @@ class MainActivity : ComponentActivity() {
     private var result = mutableStateOf("")
 
     private var searchQuery = mutableStateOf("")
+
+    private lateinit var localLLM: LocalLLM
+
+    private lateinit var memoryAssistant: MemoryAssistant
+
 
     private val permissionLauncher =
         registerForActivityResult(
@@ -72,6 +82,8 @@ class MainActivity : ComponentActivity() {
         textToSpeech =
             LocalTextToSpeech(this)
 
+        localLLM = LocalLLM(this)
+
         // --------------------------------------------
         // Initialize database
         // --------------------------------------------
@@ -82,10 +94,37 @@ class MainActivity : ComponentActivity() {
         memoryRepository =
             MemoryRepository(database.memoryDao())
 
+        memoryAssistant =
+            MemoryAssistant(
+                repository = memoryRepository,
+                llm = localLLM,
+                tts = textToSpeech
+            )
+
         // --------------------------------------------
         // UI
         // --------------------------------------------
 
+
+        lifecycleScope.launch {
+
+            status.value = "🧠 Loading local AI..."
+
+            val initialization = localLLM.initialize()
+
+            if (initialization.isSuccess) {
+
+                status.value = "✅ Local Qwen AI ready"
+
+            } else {
+
+                val error =
+                    initialization.exceptionOrNull()
+
+                status.value =
+                    "❌ LLM failed: ${error?.message}"
+            }
+        }
         setContent {
 
             val currentStatus =
@@ -175,19 +214,29 @@ class MainActivity : ComponentActivity() {
                 // --------------------------------
 
                 Button(
-
                     onClick = {
 
-                        searchMemory()
+                        if (
+                            ContextCompat.checkSelfPermission(
+                                this@MainActivity,
+                                Manifest.permission.RECORD_AUDIO
+                            ) != PackageManager.PERMISSION_GRANTED
+                        ) {
 
+                            permissionLauncher.launch(
+                                Manifest.permission.RECORD_AUDIO
+                            )
+
+                        } else {
+
+                            askMemoryByVoice()
+                        }
                     },
 
-                    modifier =
-                        Modifier.padding(top = 12.dp)
+                    modifier = Modifier.padding(top = 12.dp)
 
                 ) {
-
-                    Text("ASK MEMORY")
+                    Text("ASK MEMORY 🎙️")
                 }
 
                 // --------------------------------
@@ -274,6 +323,125 @@ class MainActivity : ComponentActivity() {
 
                     Text("TEST LOAD MEMORIES")
                 }
+                Button(
+                    onClick = {
+
+                        lifecycleScope.launch {
+
+                            status.value =
+                                "🧠 Asking local Qwen..."
+
+                            val response =
+                                localLLM.generateResponse(
+                                    "Say hello. You are the local AI inside SecondMemory."
+                                )
+
+                            response
+                                .onSuccess {
+
+                                    result.value = it
+
+                                    status.value =
+                                        "✅ Local LLM response received"
+
+                                }
+                                .onFailure {
+
+                                    status.value =
+                                        "❌ LLM error: ${it.message}"
+                                }
+                        }
+                    },
+                    modifier = Modifier.padding(top = 12.dp)
+                ) {
+                    Text("TEST LOCAL LLM")
+                }
+                Button(
+                    onClick = {
+
+                        speechRecognizer.startListening(
+
+                            onStatus = { message ->
+                                status.value = message
+                            },
+
+                            onResult = { text ->
+
+                                result.value = text
+
+                                lifecycleScope.launch {
+
+                                    status.value =
+                                        "💾 Saving memory..."
+
+                                    val saved =
+                                        memoryAssistant.remember(text)
+
+                                    saved
+                                        .onSuccess {
+
+                                            status.value =
+                                                "✅ Memory saved"
+
+                                        }
+                                        .onFailure { error ->
+
+                                            status.value =
+                                                "❌ Save failed: ${error.message}"
+                                        }
+                                }
+                            }
+                        )
+                    },
+                    modifier = Modifier.padding(top = 12.dp)
+                ) {
+                    Text("REMEMBER")
+                }
+                Button(
+                    onClick = {
+
+                        speechRecognizer.startListening(
+
+                            onStatus = { message ->
+                                status.value = message
+                            },
+
+                            onResult = { question ->
+
+                                result.value = question
+
+                                lifecycleScope.launch {
+
+                                    status.value =
+                                        "🧠 Thinking..."
+
+                                    val response =
+                                        memoryAssistant
+                                            .answerQuestion(question)
+
+                                    response
+                                        .onSuccess { answer ->
+
+                                            result.value = answer
+
+                                            status.value =
+                                                "🔊 Speaking..."
+
+                                            memoryAssistant.speak(answer)
+                                        }
+                                        .onFailure { error ->
+
+                                            status.value =
+                                                "❌ Assistant error: ${error.message}"
+                                        }
+                                }
+                            }
+                        )
+                    },
+                    modifier = Modifier.padding(top = 12.dp)
+                ) {
+                    Text("ASK MEMORY")
+                }
 
                 Text(
 
@@ -328,6 +496,49 @@ class MainActivity : ComponentActivity() {
 
                     status.value =
                         "🧠 Memory saved!"
+                }
+            }
+        )
+    }
+    private fun askMemoryByVoice() {
+
+        speechRecognizer.startListening(
+
+            onStatus = { message ->
+
+                status.value = message
+            },
+
+            onResult = { spokenQuestion ->
+
+                result.value = spokenQuestion
+
+                status.value =
+                    "🔍 Searching memory..."
+
+                lifecycleScope.launch {
+
+                    val memories =
+                        memoryRepository.searchMemories(
+                            spokenQuestion
+                        )
+
+                    if (memories.isEmpty()) {
+
+                        status.value =
+                            "❌ No memories found"
+
+                    } else {
+
+                        result.value =
+                            memories.joinToString("\n\n") {
+
+                                "🧠 ${it.text}"
+                            }
+
+                        status.value =
+                            "✅ Found ${memories.size} memory(s)"
+                    }
                 }
             }
         )
@@ -420,6 +631,7 @@ class MainActivity : ComponentActivity() {
         speechRecognizer.destroy()
 
         textToSpeech.shutdown()
+        localLLM.close()
 
         super.onDestroy()
     }
