@@ -27,7 +27,7 @@ import com.manan.secondmemory.data.MemoryRepository
 import com.manan.secondmemory.speech.LocalSpeechRecognizer
 import com.manan.secondmemory.speech.LocalTextToSpeech
 import kotlinx.coroutines.launch
-
+import com.manan.secondmemory.ai.CosineSimilarity
 class MainActivity : ComponentActivity() {
 
     // --------------------------------------------------
@@ -300,41 +300,72 @@ class MainActivity : ComponentActivity() {
                         lifecycleScope.launch {
 
                             status.value =
-                                "🧠 Generating embedding..."
+                                "🧠 Comparing meanings..."
 
-                            val embeddingResult =
+                            val memoryText =
+                                "My passport is in the blue drawer."
+
+                            val questionText =
+                                "What day is today?"
+
+                            val memoryEmbedding =
                                 embeddingModel.embed(
-                                    text =
-                                        "My passport is in the blue drawer.",
+                                    text = memoryText,
                                     isQuery = false
                                 )
 
-                            embeddingResult
-                                .onSuccess { vector ->
+                            val questionEmbedding =
+                                embeddingModel.embed(
+                                    text = questionText,
+                                    isQuery = true
+                                )
 
-                                    result.value =
-                                        """
-                                        Embedding generated!
+                            if (
+                                memoryEmbedding.isSuccess &&
+                                questionEmbedding.isSuccess
+                            ) {
 
-                                        Dimensions: ${vector.size}
+                                val memoryVector =
+                                    memoryEmbedding.getOrThrow()
 
-                                        First 10 values:
-                                        ${
-                                            vector
-                                                .take(10)
-                                                .joinToString(", ")
-                                        }
-                                        """.trimIndent()
+                                val questionVector =
+                                    questionEmbedding.getOrThrow()
 
-                                    status.value =
-                                        "✅ Embedding generated"
-                                }
-                                .onFailure { error ->
+                                val similarity =
+                                    CosineSimilarity.calculate(
+                                        memoryVector,
+                                        questionVector
+                                    )
 
-                                    status.value =
-                                        "❌ Embedding failed: " +
-                                                error.message
-                                }
+                                result.value =
+                                    """
+                Semantic Similarity Test
+
+                Memory:
+                "$memoryText"
+
+                Question:
+                "$questionText"
+
+                Vector dimensions:
+                ${memoryVector.size}
+
+                Cosine similarity:
+                $similarity
+                """.trimIndent()
+
+                                status.value =
+                                    "✅ Semantic comparison complete"
+
+                            } else {
+
+                                val error =
+                                    memoryEmbedding.exceptionOrNull()
+                                        ?: questionEmbedding.exceptionOrNull()
+
+                                status.value =
+                                    "❌ Embedding failed: ${error?.message}"
+                            }
                         }
                     },
 
