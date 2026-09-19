@@ -11,12 +11,23 @@ class MemoryAssistant(
     private val tts: LocalTextToSpeech
 ) {
 
+    /**
+     * Stores a piece of text as a memory.
+     */
     suspend fun remember(text: String): Result<Unit> {
 
         return try {
 
+            if (text.isBlank()) {
+                return Result.failure(
+                    IllegalArgumentException(
+                        "Cannot save an empty memory"
+                    )
+                )
+            }
+
             val memory = Memory(
-                text = text,
+                text = text.trim(),
                 type = "note",
                 timestamp = System.currentTimeMillis()
             )
@@ -31,14 +42,25 @@ class MemoryAssistant(
         }
     }
 
+    /**
+     * Answers a question using memories stored in Room.
+     */
     suspend fun answerQuestion(
         question: String
     ): Result<String> {
 
         return try {
 
+            if (question.isBlank()) {
+                return Result.failure(
+                    IllegalArgumentException(
+                        "Question cannot be empty"
+                    )
+                )
+            }
+
             val memories =
-                repository.getAllMemories()
+                repository.retrieveRelevantMemories(question)
 
             if (memories.isEmpty()) {
 
@@ -53,21 +75,23 @@ class MemoryAssistant(
                 }
 
             val prompt = """
-            You are Second Memory, a private
-            personal memory assistant.
+                You are Second Memory, a private
+                personal memory assistant.
 
-            Answer the user's question using
-            only the memories below.
+                Your job is to answer the user's
+                question using ONLY the memories
+                provided below.
 
-            Memories:
-            $memoryContext
+                Do not invent facts.
 
-            User question:
-            $question
+                Memories:
+                $memoryContext
 
-            Give a short, natural answer.
-            Do not invent information.
-        """.trimIndent()
+                User question:
+                ${question.trim()}
+
+                Give a short, natural answer.
+            """.trimIndent()
 
             llm.generateResponse(prompt)
 
@@ -76,8 +100,14 @@ class MemoryAssistant(
             Result.failure(e)
         }
     }
+
+    /**
+     * Speaks an answer through local Android TTS.
+     */
     fun speak(text: String) {
 
-        tts.speak(text)
+        if (text.isNotBlank()) {
+            tts.speak(text)
+        }
     }
 }
