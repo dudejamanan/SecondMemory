@@ -2,16 +2,15 @@ package com.manan.secondmemory.assistant
 
 import com.manan.secondmemory.ai.EmbeddingModel
 import com.manan.secondmemory.ai.LocalLLM
-import com.manan.secondmemory.ai.VectorSerializer
 import com.manan.secondmemory.data.Memory
 import com.manan.secondmemory.data.MemoryRepository
 import com.manan.secondmemory.speech.LocalTextToSpeech
 
 class MemoryAssistant(
     private val repository: MemoryRepository,
+    private val embeddingModel: EmbeddingModel,
     private val llm: LocalLLM,
-    private val tts: LocalTextToSpeech,
-    private val embeddingModel: EmbeddingModel
+    private val tts: LocalTextToSpeech
 ) {
 
     suspend fun remember(
@@ -28,9 +27,9 @@ class MemoryAssistant(
                 )
             }
 
-            val cleanText =
-                text.trim()
+            val cleanText = text.trim()
 
+            // Generate semantic embedding
             val embeddingResult =
                 embeddingModel.embed(
                     text = cleanText,
@@ -49,11 +48,10 @@ class MemoryAssistant(
             val embedding =
                 embeddingResult.getOrThrow()
 
+            // Convert FloatArray → ByteArray
             val embeddingBytes =
-                VectorSerializer
-                    .floatArrayToByteArray(
-                        embedding
-                    )
+                com.manan.secondmemory.ai.VectorSerializer
+                    .floatArrayToByteArray(embedding)
 
             val memory =
                 Memory(
@@ -88,42 +86,97 @@ class MemoryAssistant(
                 )
             }
 
-            val memories =
-                repository.retrieveRelevantMemories(
-                    question
+            /*
+             * Step 1:
+             * Find memories semantically related
+             * to the user's question.
+             */
+            val searchResults =
+                repository.semanticSearch(
+                    query = question.trim(),
+                    embeddingModel = embeddingModel,
+                    topK = 5
                 )
 
-            if (memories.isEmpty()) {
+            /*
+             * Ignore memories that are too weakly
+             * related to the question.
+             *
+             * This is an initial experimental threshold.
+             */
+            val relevantResults =
+                searchResults.filter {
+                    it.similarity >= 0.50f
+                }
+
+            if (relevantResults.isEmpty()) {
+
                 return Result.success(
-                    "I don't have any memories about that."
+                    "I don't have any relevant memories about that."
                 )
             }
 
+            /*
+             * Step 2:
+             * Build the context that will be given
+             * to Qwen.
+             */
             val memoryContext =
-                memories.joinToString("\n") {
-                    "- ${it.text}"
-                }
+                relevantResults
+                    .mapIndexed { index, result ->
 
+                        "${index + 1}. " +
+                                result.memory.text
+
+                    }
+                    .joinToString("\n")
+
+            /*
+             * Step 3:
+             * Ask Qwen to answer ONLY from the
+             * retrieved memories.
+             */
             val prompt =
                 """
-                You are Second Memory, a private
-                personal memory assistant.
+    You are Second Memory, a personal memory assistant.
 
-                Your job is to answer the user's
-                question using ONLY the memories
-                provided below.
+    Your job is to answer the user's question
+    using the retrieved memories.
 
-                Do not invent facts.
+    IMPORTANT RULES:
 
-                Memories:
-                $memoryContext
+    1. If a memory directly answers the question,
+       answer directly using that memory.
 
-                User question:
-                ${question.trim()}
+    2. Do not require the memory to contain the
+       exact same words as the user's question.
+       Understand the meaning of the question.
 
-                Give a short, natural answer.
-                """.trimIndent()
+    3. Do not invent information that is not present
+       in the retrieved memories.
 
+    4. If multiple memories contain conflicting
+       information, explicitly mention the conflict
+       instead of choosing randomly.
+
+    5. Only say "I don't know" when the retrieved
+       memories genuinely do not contain enough
+       information to answer the question.
+
+    Retrieved memories:
+    $memoryContext
+
+    User question:
+    ${question.trim()}
+
+    Answer directly and naturally.
+    Keep the answer short.
+    """.trimIndent()
+
+            /*
+             * Step 4:
+             * Send retrieved context to local Qwen.
+             */
             llm.generateResponse(prompt)
 
         } catch (e: Exception) {
