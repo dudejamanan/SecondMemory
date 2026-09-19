@@ -1,6 +1,8 @@
 package com.manan.secondmemory.assistant
 
+import com.manan.secondmemory.ai.EmbeddingModel
 import com.manan.secondmemory.ai.LocalLLM
+import com.manan.secondmemory.ai.VectorSerializer
 import com.manan.secondmemory.data.Memory
 import com.manan.secondmemory.data.MemoryRepository
 import com.manan.secondmemory.speech.LocalTextToSpeech
@@ -8,13 +10,13 @@ import com.manan.secondmemory.speech.LocalTextToSpeech
 class MemoryAssistant(
     private val repository: MemoryRepository,
     private val llm: LocalLLM,
-    private val tts: LocalTextToSpeech
+    private val tts: LocalTextToSpeech,
+    private val embeddingModel: EmbeddingModel
 ) {
 
-    /**
-     * Stores a piece of text as a memory.
-     */
-    suspend fun remember(text: String): Result<Unit> {
+    suspend fun remember(
+        text: String
+    ): Result<Unit> {
 
         return try {
 
@@ -26,11 +28,41 @@ class MemoryAssistant(
                 )
             }
 
-            val memory = Memory(
-                text = text.trim(),
-                type = "note",
-                timestamp = System.currentTimeMillis()
-            )
+            val cleanText =
+                text.trim()
+
+            val embeddingResult =
+                embeddingModel.embed(
+                    text = cleanText,
+                    isQuery = false
+                )
+
+            if (embeddingResult.isFailure) {
+                return Result.failure(
+                    embeddingResult.exceptionOrNull()
+                        ?: Exception(
+                            "Failed to generate memory embedding"
+                        )
+                )
+            }
+
+            val embedding =
+                embeddingResult.getOrThrow()
+
+            val embeddingBytes =
+                VectorSerializer
+                    .floatArrayToByteArray(
+                        embedding
+                    )
+
+            val memory =
+                Memory(
+                    text = cleanText,
+                    type = "note",
+                    timestamp =
+                        System.currentTimeMillis(),
+                    embedding = embeddingBytes
+                )
 
             repository.insertMemory(memory)
 
@@ -42,9 +74,6 @@ class MemoryAssistant(
         }
     }
 
-    /**
-     * Answers a question using memories stored in Room.
-     */
     suspend fun answerQuestion(
         question: String
     ): Result<String> {
@@ -60,12 +89,13 @@ class MemoryAssistant(
             }
 
             val memories =
-                repository.retrieveRelevantMemories(question)
+                repository.retrieveRelevantMemories(
+                    question
+                )
 
             if (memories.isEmpty()) {
-
                 return Result.success(
-                    "I don't have any memories yet."
+                    "I don't have any memories about that."
                 )
             }
 
@@ -74,7 +104,8 @@ class MemoryAssistant(
                     "- ${it.text}"
                 }
 
-            val prompt = """
+            val prompt =
+                """
                 You are Second Memory, a private
                 personal memory assistant.
 
@@ -91,7 +122,7 @@ class MemoryAssistant(
                 ${question.trim()}
 
                 Give a short, natural answer.
-            """.trimIndent()
+                """.trimIndent()
 
             llm.generateResponse(prompt)
 
@@ -101,9 +132,6 @@ class MemoryAssistant(
         }
     }
 
-    /**
-     * Speaks an answer through local Android TTS.
-     */
     fun speak(text: String) {
 
         if (text.isNotBlank()) {

@@ -119,7 +119,8 @@ class MainActivity : ComponentActivity() {
             MemoryAssistant(
                 repository = memoryRepository,
                 llm = localLLM,
-                tts = textToSpeech
+                tts = textToSpeech,
+                embeddingModel = embeddingModel
             )
 
         // --------------------------------------------------
@@ -375,6 +376,171 @@ class MainActivity : ComponentActivity() {
                 ) {
 
                     Text("TEST EMBEDDING")
+                }
+
+                Button(
+                    onClick = {
+
+                        lifecycleScope.launch {
+
+                            status.value =
+                                "🔍 Checking stored embedding..."
+
+                            val memory =
+                                memoryRepository.getLatestMemory()
+
+                            if (memory == null) {
+
+                                status.value =
+                                    "❌ No memories found"
+
+                                return@launch
+                            }
+
+                            val embedding =
+                                memory.embedding
+
+                            if (embedding == null) {
+
+                                status.value =
+                                    "❌ Latest memory has NO embedding"
+
+                                result.value =
+                                    """
+                    Memory:
+                    ${memory.text}
+
+                    Embedding:
+                    NULL
+                    """.trimIndent()
+
+                                return@launch
+                            }
+
+                            val vector =
+                                com.manan.secondmemory.ai.VectorSerializer
+                                    .byteArrayToFloatArray(
+                                        embedding
+                                    )
+
+                            result.value =
+                                """
+                Stored Embedding Verified!
+
+                Memory:
+                ${memory.text}
+
+                Embedding bytes:
+                ${embedding.size}
+
+                Vector dimensions:
+                ${vector.size}
+
+                First 5 values:
+                ${
+                                    vector
+                                        .take(5)
+                                        .joinToString(", ")
+                                }
+                """.trimIndent()
+
+                            status.value =
+                                "✅ Embedding stored correctly"
+                        }
+                    },
+
+                    modifier =
+                        Modifier.padding(top = 12.dp)
+
+                ) {
+                    Text("VERIFY STORED EMBEDDING")
+                }
+                Button(
+                    onClick = {
+
+                        lifecycleScope.launch {
+
+                            status.value =
+                                "🔎 Running semantic search..."
+
+                            try {
+
+                                val query =
+                                    "Where did I keep my passport?"
+
+                                val results =
+                                    memoryRepository.semanticSearch(
+                                        query = query,
+                                        embeddingModel =
+                                            embeddingModel,
+                                        topK = 5
+                                    )
+
+                                if (results.isEmpty()) {
+
+                                    status.value =
+                                        "❌ No embedded memories found"
+
+                                    result.value =
+                                        "No memories with embeddings."
+
+                                    return@launch
+                                }
+
+                                result.value =
+                                    buildString {
+
+                                        appendLine(
+                                            "Semantic Search Results"
+                                        )
+
+                                        appendLine()
+
+                                        appendLine(
+                                            "Query:"
+                                        )
+
+                                        appendLine(query)
+
+                                        appendLine()
+
+                                        results.forEachIndexed {
+                                                index,
+                                                searchResult ->
+
+                                            appendLine(
+                                                "${index + 1}. " +
+                                                        searchResult.memory.text
+                                            )
+
+                                            appendLine(
+                                                "   Similarity: " +
+                                                        "%.4f".format(
+                                                            searchResult.similarity
+                                                        )
+                                            )
+
+                                            appendLine()
+                                        }
+                                    }
+
+                                status.value =
+                                    "✅ Semantic search complete"
+
+                            } catch (e: Exception) {
+
+                                status.value =
+                                    "❌ Search failed: " +
+                                            e.message
+                            }
+                        }
+                    },
+
+                    modifier =
+                        Modifier.padding(top = 12.dp)
+
+                ) {
+                    Text("TEST SEMANTIC SEARCH")
                 }
             }
         }

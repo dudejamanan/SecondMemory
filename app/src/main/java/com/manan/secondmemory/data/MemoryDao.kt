@@ -19,4 +19,11 @@ interface MemoryDao {
         ORDER BY timestamp DESC
     """)
     suspend fun search(query: String): List<Memory>
+
+    @Query("""
+        SELECT * FROM memories
+        ORDER BY timestamp DESC
+        LIMIT 1
+    """)
+    suspend fun getLatestMemory(): Memory?
 }
