@@ -73,4 +73,7 @@ dependencies {
     debugImplementation(libs.androidx.compose.ui.tooling)
 
     implementation(libs.google.mediapipe.tasks.genai)
+    // Google AI Edge RAG
+    implementation("com.google.ai.edge.localagents:localagents-rag:0.3.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-guava:1.10.2")
 }

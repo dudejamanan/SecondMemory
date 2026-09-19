@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -20,61 +19,69 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
+import com.manan.secondmemory.ai.EmbeddingModel
+import com.manan.secondmemory.ai.LocalLLM
+import com.manan.secondmemory.assistant.MemoryAssistant
 import com.manan.secondmemory.data.DatabaseProvider
-import com.manan.secondmemory.data.Memory
 import com.manan.secondmemory.data.MemoryRepository
 import com.manan.secondmemory.speech.LocalSpeechRecognizer
 import com.manan.secondmemory.speech.LocalTextToSpeech
 import kotlinx.coroutines.launch
-import com.manan.secondmemory.ai.LocalLLM
-
-
-import com.manan.secondmemory.assistant.MemoryAssistant
-
 
 class MainActivity : ComponentActivity() {
 
+    // --------------------------------------------------
+    // Core components
+    // --------------------------------------------------
+
     private lateinit var memoryRepository: MemoryRepository
-
-    private lateinit var speechRecognizer: LocalSpeechRecognizer
-
-    private lateinit var textToSpeech: LocalTextToSpeech
-
-    private var status = mutableStateOf("Starting...")
-
-    private var result = mutableStateOf("")
-
-    private var searchQuery = mutableStateOf("")
-
-    private lateinit var localLLM: LocalLLM
-
     private lateinit var memoryAssistant: MemoryAssistant
 
+    private lateinit var speechRecognizer: LocalSpeechRecognizer
+    private lateinit var textToSpeech: LocalTextToSpeech
+
+    private lateinit var localLLM: LocalLLM
+    private lateinit var embeddingModel: EmbeddingModel
+
+    // --------------------------------------------------
+    // UI state
+    // --------------------------------------------------
+
+    private var status =
+        mutableStateOf("Starting...")
+
+    private var result =
+        mutableStateOf("")
+
+    // --------------------------------------------------
+    // Microphone permission
+    // --------------------------------------------------
 
     private val permissionLauncher =
         registerForActivityResult(
             ActivityResultContracts.RequestPermission()
         ) { granted ->
 
-            if (granted) {
-
-                status.value =
+            status.value =
+                if (granted) {
                     "Microphone permission granted"
-
-            } else {
-
-                status.value =
+                } else {
                     "Microphone permission denied"
-            }
+                }
         }
 
-    override fun onCreate(savedInstanceState: Bundle?) {
+    // ==================================================
+    // Activity lifecycle
+    // ==================================================
 
+    override fun onCreate(
+        savedInstanceState: Bundle?
+    ) {
         super.onCreate(savedInstanceState)
 
-        // --------------------------------------------
-        // Initialize speech systems
-        // --------------------------------------------
+        // --------------------------------------------------
+        // Initialize speech
+        // --------------------------------------------------
 
         speechRecognizer =
             LocalSpeechRecognizer(this)
@@ -82,17 +89,31 @@ class MainActivity : ComponentActivity() {
         textToSpeech =
             LocalTextToSpeech(this)
 
-        localLLM = LocalLLM(this)
+        // --------------------------------------------------
+        // Initialize AI
+        // --------------------------------------------------
 
-        // --------------------------------------------
+        localLLM =
+            LocalLLM(this)
+
+        embeddingModel =
+            EmbeddingModel(this)
+
+        // --------------------------------------------------
         // Initialize database
-        // --------------------------------------------
+        // --------------------------------------------------
 
         val database =
             DatabaseProvider.getDatabase(this)
 
         memoryRepository =
-            MemoryRepository(database.memoryDao())
+            MemoryRepository(
+                database.memoryDao()
+            )
+
+        // --------------------------------------------------
+        // Initialize assistant
+        // --------------------------------------------------
 
         memoryAssistant =
             MemoryAssistant(
@@ -101,30 +122,35 @@ class MainActivity : ComponentActivity() {
                 tts = textToSpeech
             )
 
-        // --------------------------------------------
-        // UI
-        // --------------------------------------------
-
+        // --------------------------------------------------
+        // Load Qwen
+        // --------------------------------------------------
 
         lifecycleScope.launch {
 
-            status.value = "🧠 Loading local AI..."
+            status.value =
+                "🧠 Loading local AI..."
 
-            val initialization = localLLM.initialize()
+            val initialization =
+                localLLM.initialize()
 
-            if (initialization.isSuccess) {
+            initialization
+                .onSuccess {
 
-                status.value = "✅ Local Qwen AI ready"
+                    status.value =
+                        "✅ Local Qwen AI ready"
+                }
+                .onFailure { error ->
 
-            } else {
-
-                val error =
-                    initialization.exceptionOrNull()
-
-                status.value =
-                    "❌ LLM failed: ${error?.message}"
-            }
+                    status.value =
+                        "❌ Qwen failed: ${error.message}"
+                }
         }
+
+        // --------------------------------------------------
+        // UI
+        // --------------------------------------------------
+
         setContent {
 
             val currentStatus =
@@ -133,24 +159,30 @@ class MainActivity : ComponentActivity() {
             val currentResult =
                 remember { result }
 
-            val currentSearchQuery =
-                remember { searchQuery }
-
             Column(
-
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(24.dp),
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .padding(24.dp),
 
                 verticalArrangement =
                     Arrangement.Center,
 
                 horizontalAlignment =
                     Alignment.CenterHorizontally
-
             ) {
 
-                Text("SECOND MEMORY")
+                // --------------------------------------------------
+                // Title
+                // --------------------------------------------------
+
+                Text(
+                    text = "SECOND MEMORY"
+                )
+
+                // --------------------------------------------------
+                // Status
+                // --------------------------------------------------
 
                 Text(
                     text = currentStatus.value,
@@ -158,33 +190,21 @@ class MainActivity : ComponentActivity() {
                         Modifier.padding(20.dp)
                 )
 
-                // --------------------------------
-                // Search field
-                // --------------------------------
+                // --------------------------------------------------
+                // Result
+                // --------------------------------------------------
 
-                OutlinedTextField(
-
-                    value =
-                        currentSearchQuery.value,
-
-                    onValueChange = {
-                        currentSearchQuery.value = it
-                    },
-
-                    label = {
-                        Text("Ask your memory")
-                    },
-
+                Text(
+                    text = currentResult.value,
                     modifier =
-                        Modifier.padding(bottom = 12.dp)
+                        Modifier.padding(20.dp)
                 )
 
-                // --------------------------------
-                // REMEMBER
-                // --------------------------------
+                // ==================================================
+                // MEMORY
+                // ==================================================
 
                 Button(
-
                     onClick = {
 
                         if (
@@ -203,15 +223,10 @@ class MainActivity : ComponentActivity() {
                             rememberSomething()
                         }
                     }
-
                 ) {
 
                     Text("REMEMBER")
                 }
-
-                // --------------------------------
-                // ASK MEMORY
-                // --------------------------------
 
                 Button(
                     onClick = {
@@ -233,224 +248,103 @@ class MainActivity : ComponentActivity() {
                         }
                     },
 
-                    modifier = Modifier.padding(top = 12.dp)
+                    modifier =
+                        Modifier.padding(top = 12.dp)
 
                 ) {
+
                     Text("ASK MEMORY 🎙️")
                 }
 
-                // --------------------------------
-                // TEST TTS
-                // --------------------------------
+                // ==================================================
+                // EMBEDDING TEST
+                // ==================================================
 
-                Button(
-
-                    onClick = {
-
-                        textToSpeech.speak(
-                            "Hello. I am your second memory."
-                        )
-
-                        status.value =
-                            "🔊 Speaking..."
-
-                    },
-
-                    modifier =
-                        Modifier.padding(top = 12.dp)
-
-                ) {
-
-                    Text("TEST LOCAL TTS")
-                }
-
-                // --------------------------------
-                // TEST MEMORY
-                // --------------------------------
-
-                Button(
-
-                    onClick = {
-
-                        lifecycleScope.launch {
-
-                            val memory =
-                                Memory(
-
-                                    text =
-                                        "I left my ID card on the desk",
-
-                                    type =
-                                        "memory",
-
-                                    timestamp =
-                                        System.currentTimeMillis()
-                                )
-
-                            memoryRepository
-                                .insertMemory(memory)
-
-                            status.value =
-                                "✅ Test memory saved!"
-                        }
-
-                    },
-
-                    modifier =
-                        Modifier.padding(top = 12.dp)
-
-                ) {
-
-                    Text("TEST MEMORY")
-                }
-
-                // --------------------------------
-                // LOAD MEMORIES
-                // --------------------------------
-
-                Button(
-
-                    onClick = {
-
-                        loadAllMemories()
-
-                    },
-
-                    modifier =
-                        Modifier.padding(top = 12.dp)
-
-                ) {
-
-                    Text("TEST LOAD MEMORIES")
-                }
                 Button(
                     onClick = {
 
                         lifecycleScope.launch {
 
                             status.value =
-                                "🧠 Asking local Qwen..."
+                                "🧠 Loading EmbeddingGemma..."
 
-                            val response =
-                                localLLM.generateResponse(
-                                    "Say hello. You are the local AI inside SecondMemory."
-                                )
+                            val initialized =
+                                embeddingModel.initialize()
 
-                            response
+                            initialized
                                 .onSuccess {
 
-                                    result.value = it
-
                                     status.value =
-                                        "✅ Local LLM response received"
-
+                                        "✅ EmbeddingGemma initialized"
                                 }
-                                .onFailure {
+                                .onFailure { error ->
 
                                     status.value =
-                                        "❌ LLM error: ${it.message}"
+                                        "❌ Embedding init failed: " +
+                                                error.message
                                 }
                         }
                     },
-                    modifier = Modifier.padding(top = 12.dp)
-                ) {
-                    Text("TEST LOCAL LLM")
-                }
-                Button(
-                    onClick = {
-
-                        speechRecognizer.startListening(
-
-                            onStatus = { message ->
-                                status.value = message
-                            },
-
-                            onResult = { text ->
-
-                                result.value = text
-
-                                lifecycleScope.launch {
-
-                                    status.value =
-                                        "💾 Saving memory..."
-
-                                    val saved =
-                                        memoryAssistant.remember(text)
-
-                                    saved
-                                        .onSuccess {
-
-                                            status.value =
-                                                "✅ Memory saved"
-
-                                        }
-                                        .onFailure { error ->
-
-                                            status.value =
-                                                "❌ Save failed: ${error.message}"
-                                        }
-                                }
-                            }
-                        )
-                    },
-                    modifier = Modifier.padding(top = 12.dp)
-                ) {
-                    Text("REMEMBER")
-                }
-                Button(
-                    onClick = {
-
-                        speechRecognizer.startListening(
-
-                            onStatus = { message ->
-                                status.value = message
-                            },
-
-                            onResult = { question ->
-
-                                result.value = question
-
-                                lifecycleScope.launch {
-
-                                    status.value =
-                                        "🧠 Thinking..."
-
-                                    val response =
-                                        memoryAssistant
-                                            .answerQuestion(question)
-
-                                    response
-                                        .onSuccess { answer ->
-
-                                            result.value = answer
-
-                                            status.value =
-                                                "🔊 Speaking..."
-
-                                            memoryAssistant.speak(answer)
-                                        }
-                                        .onFailure { error ->
-
-                                            status.value =
-                                                "❌ Assistant error: ${error.message}"
-                                        }
-                                }
-                            }
-                        )
-                    },
-                    modifier = Modifier.padding(top = 12.dp)
-                ) {
-                    Text("ASK MEMORY")
-                }
-
-                Text(
-
-                    text =
-                        currentResult.value,
 
                     modifier =
-                        Modifier.padding(20.dp)
-                )
+                        Modifier.padding(top = 12.dp)
+
+                ) {
+
+                    Text("LOAD EMBEDDING MODEL")
+                }
+
+                Button(
+                    onClick = {
+
+                        lifecycleScope.launch {
+
+                            status.value =
+                                "🧠 Generating embedding..."
+
+                            val embeddingResult =
+                                embeddingModel.embed(
+                                    text =
+                                        "My passport is in the blue drawer.",
+                                    isQuery = false
+                                )
+
+                            embeddingResult
+                                .onSuccess { vector ->
+
+                                    result.value =
+                                        """
+                                        Embedding generated!
+
+                                        Dimensions: ${vector.size}
+
+                                        First 10 values:
+                                        ${
+                                            vector
+                                                .take(10)
+                                                .joinToString(", ")
+                                        }
+                                        """.trimIndent()
+
+                                    status.value =
+                                        "✅ Embedding generated"
+                                }
+                                .onFailure { error ->
+
+                                    status.value =
+                                        "❌ Embedding failed: " +
+                                                error.message
+                                }
+                        }
+                    },
+
+                    modifier =
+                        Modifier.padding(top = 12.dp)
+
+                ) {
+
+                    Text("TEST EMBEDDING")
+                }
             }
         }
     }
@@ -465,7 +359,8 @@ class MainActivity : ComponentActivity() {
 
             onStatus = { message ->
 
-                status.value = message
+                status.value =
+                    message
             },
 
             onResult = { spokenText ->
@@ -473,153 +368,82 @@ class MainActivity : ComponentActivity() {
                 result.value =
                     spokenText
 
-                status.value =
-                    "Saving memory..."
-
                 lifecycleScope.launch {
 
-                    val memory =
-                        Memory(
+                    status.value =
+                        "💾 Saving memory..."
 
-                            text =
-                                spokenText,
-
-                            type =
-                                "memory",
-
-                            timestamp =
-                                System.currentTimeMillis()
+                    val saved =
+                        memoryAssistant.remember(
+                            spokenText
                         )
 
-                    memoryRepository
-                        .insertMemory(memory)
+                    saved
+                        .onSuccess {
 
-                    status.value =
-                        "🧠 Memory saved!"
+                            status.value =
+                                "🧠 Memory saved!"
+                        }
+                        .onFailure { error ->
+
+                            status.value =
+                                "❌ Save failed: " +
+                                        error.message
+                        }
                 }
             }
         )
     }
+
+    // ==================================================
+    // ASK MEMORY
+    // ==================================================
+
     private fun askMemoryByVoice() {
 
         speechRecognizer.startListening(
 
             onStatus = { message ->
 
-                status.value = message
+                status.value =
+                    message
             },
 
-            onResult = { spokenQuestion ->
+            onResult = { question ->
 
-                result.value = spokenQuestion
-
-                status.value =
-                    "🔍 Searching memory..."
+                result.value =
+                    question
 
                 lifecycleScope.launch {
 
-                    val memories =
-                        memoryRepository.searchMemories(
-                            spokenQuestion
-                        )
+                    status.value =
+                        "🧠 Thinking..."
 
-                    if (memories.isEmpty()) {
+                    val response =
+                        memoryAssistant
+                            .answerQuestion(question)
 
-                        status.value =
-                            "❌ No memories found"
+                    response
+                        .onSuccess { answer ->
 
-                    } else {
+                            result.value =
+                                answer
 
-                        result.value =
-                            memories.joinToString("\n\n") {
+                            status.value =
+                                "🔊 Speaking..."
 
-                                "🧠 ${it.text}"
-                            }
+                            memoryAssistant
+                                .speak(answer)
+                        }
+                        .onFailure { error ->
 
-                        status.value =
-                            "✅ Found ${memories.size} memory(s)"
-                    }
+                            status.value =
+                                "❌ Assistant error: " +
+                                        error.message
+                        }
                 }
             }
         )
-    }
-
-    // ==================================================
-    // SEARCH MEMORY
-    // ==================================================
-
-    private fun searchMemory() {
-
-        lifecycleScope.launch {
-
-            val query =
-                searchQuery.value.trim()
-
-            if (query.isEmpty()) {
-
-                status.value =
-                    "Please enter something to search"
-
-                return@launch
-            }
-
-            status.value =
-                "Searching memory..."
-
-            val memories =
-                memoryRepository
-                    .searchMemories(query)
-
-            if (memories.isEmpty()) {
-
-                result.value = ""
-
-                status.value =
-                    "❌ No memories found"
-
-            } else {
-
-                result.value =
-                    memories.joinToString("\n\n") {
-
-                        "🧠 ${it.text}"
-                    }
-
-                status.value =
-                    "✅ Found ${memories.size} memory(s)"
-            }
-        }
-    }
-
-    // ==================================================
-    // LOAD ALL MEMORIES
-    // ==================================================
-
-    private fun loadAllMemories() {
-
-        lifecycleScope.launch {
-
-            val memories =
-                memoryRepository
-                    .getAllMemories()
-
-            if (memories.isEmpty()) {
-
-                status.value =
-                    "No memories found"
-
-            } else {
-
-                result.value =
-                    memories.joinToString("\n\n") {
-
-                        "${it.type}: ${it.text}"
-                    }
-
-                status.value =
-                    "✅ Loaded ${memories.size} memories"
-            }
-        }
     }
 
     // ==================================================
@@ -631,6 +455,7 @@ class MainActivity : ComponentActivity() {
         speechRecognizer.destroy()
 
         textToSpeech.shutdown()
+
         localLLM.close()
 
         super.onDestroy()
