@@ -129,23 +129,37 @@ class MainActivity : ComponentActivity() {
 
         lifecycleScope.launch {
 
-            status.value =
-                "🧠 Loading local AI..."
+            status.value = "🧠 Loading local AI..."
 
-            val initialization =
+            val llmResult =
                 localLLM.initialize()
 
-            initialization
-                .onSuccess {
+            if (llmResult.isFailure) {
 
-                    status.value =
-                        "✅ Local Qwen AI ready"
-                }
-                .onFailure { error ->
+                status.value =
+                    "❌ Qwen failed: " +
+                            llmResult.exceptionOrNull()?.message
 
-                    status.value =
-                        "❌ Qwen failed: ${error.message}"
-                }
+                return@launch
+            }
+
+            status.value =
+                "🧠 Loading EmbeddingGemma..."
+
+            val embeddingResult =
+                embeddingModel.initialize()
+
+            if (embeddingResult.isFailure) {
+
+                status.value =
+                    "❌ Embedding failed: " +
+                            embeddingResult.exceptionOrNull()?.message
+
+                return@launch
+            }
+
+            status.value =
+                "✅ Second Memory ready"
         }
 
         // --------------------------------------------------
