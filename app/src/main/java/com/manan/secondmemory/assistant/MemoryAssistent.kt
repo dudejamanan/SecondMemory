@@ -29,7 +29,9 @@ class MemoryAssistant(
 
             val cleanText = text.trim()
 
-            // Generate semantic embedding
+            /*
+             * Generate embedding for the new memory.
+             */
             val embeddingResult =
                 embeddingModel.embed(
                     text = cleanText,
@@ -37,6 +39,7 @@ class MemoryAssistant(
                 )
 
             if (embeddingResult.isFailure) {
+
                 return Result.failure(
                     embeddingResult.exceptionOrNull()
                         ?: Exception(
@@ -48,21 +51,60 @@ class MemoryAssistant(
             val embedding =
                 embeddingResult.getOrThrow()
 
-            // Convert FloatArray → ByteArray
             val embeddingBytes =
                 com.manan.secondmemory.ai.VectorSerializer
-                    .floatArrayToByteArray(embedding)
+                    .floatArrayToByteArray(
+                        embedding
+                    )
 
-            val memory =
+            /*
+             * Look for semantically related
+             * existing memories.
+             */
+            val relatedMemories =
+                repository.semanticSearch(
+                    query = cleanText,
+                    embeddingModel = embeddingModel,
+                    topK = 3
+                )
+
+            /*
+             * Insert the new memory first.
+             */
+            val newMemory =
                 Memory(
                     text = cleanText,
                     type = "note",
                     timestamp =
                         System.currentTimeMillis(),
-                    embedding = embeddingBytes
+                    embedding = embeddingBytes,
+                    isActive = true
                 )
 
-            repository.insertMemory(memory)
+            val newMemoryId =
+                repository.insertMemory(
+                    newMemory
+                )
+
+            /*
+             * If an existing memory is strongly
+             * related, mark it as superseded.
+             */
+            val previousMemory =
+                relatedMemories.firstOrNull {
+                    it.similarity >= 0.65f
+                }
+
+            if (previousMemory != null) {
+
+                repository.markMemoryAsSuperseded(
+                    oldMemoryId =
+                        previousMemory.memory.id,
+
+                    newMemoryId =
+                        newMemoryId
+                )
+            }
 
             Result.success(Unit)
 

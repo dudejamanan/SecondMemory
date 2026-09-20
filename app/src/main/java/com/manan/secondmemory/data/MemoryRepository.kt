@@ -10,8 +10,19 @@ class MemoryRepository(
 
     suspend fun insertMemory(
         memory: Memory
+    ): Long {
+        return memoryDao.insert(memory)
+    }
+
+
+    suspend fun markMemoryAsSuperseded(
+        oldMemoryId: Long,
+        newMemoryId: Long
     ) {
-        memoryDao.insert(memory)
+        memoryDao.markAsSuperseded(
+            oldMemoryId = oldMemoryId,
+            newMemoryId = newMemoryId
+        )
     }
 
     suspend fun getAllMemories(): List<Memory> {

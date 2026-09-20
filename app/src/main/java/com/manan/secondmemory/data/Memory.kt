@@ -15,5 +15,9 @@ data class Memory(
 
     val timestamp: Long,
 
-    val embedding: ByteArray? = null
+    val embedding: ByteArray? = null,
+
+    val isActive: Boolean = true,
+
+    val supersededById: Long? = null
 )

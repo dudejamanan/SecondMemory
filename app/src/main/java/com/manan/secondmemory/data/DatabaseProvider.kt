@@ -17,12 +17,40 @@ object DatabaseProvider {
                 database.execSQL(
                     """
                     ALTER TABLE memories
-                    ADD COLUMN embedding BLOB
+                    ADD COLUMN isActive INTEGER NOT NULL DEFAULT 1
+                    """.trimIndent()
+                )
+
+                database.execSQL(
+                    """
+                    ALTER TABLE memories
+                    ADD COLUMN supersededById INTEGER
                     """.trimIndent()
                 )
             }
         }
+    private val MIGRATION_2_3 =
+        object : Migration(2, 3) {
 
+            override fun migrate(
+                database: SupportSQLiteDatabase
+            ) {
+
+                database.execSQL(
+                    """
+                ALTER TABLE memories
+                ADD COLUMN isActive INTEGER NOT NULL DEFAULT 1
+                """.trimIndent()
+                )
+
+                database.execSQL(
+                    """
+                ALTER TABLE memories
+                ADD COLUMN supersededById INTEGER
+                """.trimIndent()
+                )
+            }
+        }
     @Volatile
     private var INSTANCE: MemoryDatabase? = null
 
@@ -30,19 +58,23 @@ object DatabaseProvider {
         context: Context
     ): MemoryDatabase {
 
-        return INSTANCE ?: synchronized(this) {
+        return INSTANCE
+            ?: synchronized(this) {
 
-            INSTANCE ?: Room
-                .databaseBuilder(
-                    context.applicationContext,
-                    MemoryDatabase::class.java,
-                    "second_memory.db"
-                )
-                .addMigrations(MIGRATION_1_2)
-                .build()
-                .also {
-                    INSTANCE = it
-                }
-        }
+                INSTANCE
+                    ?: Room.databaseBuilder(
+                        context.applicationContext,
+                        MemoryDatabase::class.java,
+                        "second_memory.db"
+                    )
+                        .addMigrations(
+                            MIGRATION_1_2,
+                            MIGRATION_2_3
+                        )
+                        .build()
+                        .also {
+                            INSTANCE = it
+                        }
+            }
     }
 }
