@@ -12,48 +12,45 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
-import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+
 import com.manan.secondmemory.ai.ModelManager
 import com.manan.secondmemory.assistant.MemoryAssistant
+import com.manan.secondmemory.assistant.MemoryViewModel
 import com.manan.secondmemory.data.DatabaseProvider
 import com.manan.secondmemory.data.MemoryRepository
 import com.manan.secondmemory.speech.LocalSpeechRecognizer
 import com.manan.secondmemory.speech.LocalTextToSpeech
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+
+import com.manan.secondmemory.assistant.MemoryViewModelFactory
 
 class MainActivity : ComponentActivity() {
 
-    private lateinit var memoryRepository: MemoryRepository
-    private lateinit var memoryAssistant: MemoryAssistant
-
     private lateinit var speechRecognizer: LocalSpeechRecognizer
     private lateinit var textToSpeech: LocalTextToSpeech
-
     private lateinit var modelManager: ModelManager
 
-    private var status =
-        mutableStateOf("Starting...")
-
-    private var result =
-        mutableStateOf("")
+    private lateinit var memoryViewModel: MemoryViewModel
 
     private val permissionLauncher =
         registerForActivityResult(
             ActivityResultContracts.RequestPermission()
         ) { granted ->
 
-            status.value =
-                if (granted) {
-                    "Microphone permission granted"
-                } else {
-                    "Microphone permission denied"
-                }
+            if (!granted) {
+                // ViewModel state will continue to show
+                // the previous status.
+            }
         }
 
     override fun onCreate(
@@ -81,7 +78,7 @@ class MainActivity : ComponentActivity() {
         val database =
             DatabaseProvider.getDatabase(this)
 
-        memoryRepository =
+        val memoryRepository =
             MemoryRepository(
                 database.memoryDao()
             )
@@ -90,7 +87,7 @@ class MainActivity : ComponentActivity() {
          * Assistant
          */
 
-        memoryAssistant =
+        val memoryAssistant =
             MemoryAssistant(
                 repository = memoryRepository,
                 embeddingModel =
@@ -101,13 +98,28 @@ class MainActivity : ComponentActivity() {
             )
 
         /*
-         * Automatically initialize
-         * all local AI models.
+         * ViewModel
          */
-        lifecycleScope.launch {
 
-            status.value =
-                "🧠 Loading local AI..."
+        memoryViewModel =
+            ViewModelProvider(
+                this,
+                MemoryViewModelFactory(
+                    assistant = memoryAssistant,
+                    speechRecognizer = speechRecognizer
+                )
+            )[MemoryViewModel::class.java]
+
+        /*
+         * Initialize local AI.
+         */
+
+        CoroutineScope(
+            Dispatchers.Main
+        ).launch {
+
+            memoryViewModel
+                .setLoadingStatus()
 
             val result =
                 modelManager.initialize()
@@ -115,14 +127,16 @@ class MainActivity : ComponentActivity() {
             result
                 .onSuccess {
 
-                    status.value =
-                        "✅ Second Memory ready"
+                    memoryViewModel
+                        .setReadyStatus()
                 }
                 .onFailure { error ->
 
-                    status.value =
-                        "❌ AI initialization failed: " +
-                                error.message
+                    memoryViewModel
+                        .setErrorStatus(
+                            error.message
+                                ?: "AI initialization failed"
+                        )
                 }
         }
 
@@ -132,11 +146,13 @@ class MainActivity : ComponentActivity() {
 
         setContent {
 
-            val currentStatus =
-                remember { status }
+            val status by
+            memoryViewModel.status
+                .collectAsState()
 
-            val currentResult =
-                remember { result }
+            val result by
+            memoryViewModel.result
+                .collectAsState()
 
             Column(
                 modifier =
@@ -156,32 +172,29 @@ class MainActivity : ComponentActivity() {
                 )
 
                 Text(
-                    text = currentStatus.value,
+                    text = status,
                     modifier =
                         Modifier.padding(20.dp)
                 )
 
-                if (currentResult.value.isNotBlank()) {
+                if (result.isNotBlank()) {
 
                     Text(
-                        text = currentResult.value,
+                        text = result,
                         modifier =
                             Modifier.padding(20.dp)
                     )
                 }
 
-                /*
-                 * REMEMBER
-                 */
-
                 Button(
                     onClick = {
 
                         if (
-                            ContextCompat.checkSelfPermission(
-                                this@MainActivity,
-                                Manifest.permission.RECORD_AUDIO
-                            ) !=
+                            ContextCompat
+                                .checkSelfPermission(
+                                    this@MainActivity,
+                                    Manifest.permission.RECORD_AUDIO
+                                ) !=
                             PackageManager.PERMISSION_GRANTED
                         ) {
 
@@ -191,7 +204,8 @@ class MainActivity : ComponentActivity() {
 
                         } else {
 
-                            rememberSomething()
+                            memoryViewModel
+                                .remember()
                         }
                     }
                 ) {
@@ -201,18 +215,15 @@ class MainActivity : ComponentActivity() {
                     )
                 }
 
-                /*
-                 * ASK MEMORY
-                 */
-
                 Button(
                     onClick = {
 
                         if (
-                            ContextCompat.checkSelfPermission(
-                                this@MainActivity,
-                                Manifest.permission.RECORD_AUDIO
-                            ) !=
+                            ContextCompat
+                                .checkSelfPermission(
+                                    this@MainActivity,
+                                    Manifest.permission.RECORD_AUDIO
+                                ) !=
                             PackageManager.PERMISSION_GRANTED
                         ) {
 
@@ -222,7 +233,8 @@ class MainActivity : ComponentActivity() {
 
                         } else {
 
-                            askMemoryByVoice()
+                            memoryViewModel
+                                .askMemory()
                         }
                     },
 
@@ -238,112 +250,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /*
-     * Remember a new memory.
-     */
-
-    private fun rememberSomething() {
-
-        speechRecognizer.startListening(
-
-            onStatus = { message ->
-
-                status.value =
-                    message
-            },
-
-            onResult = { spokenText ->
-
-                result.value =
-                    spokenText
-
-                lifecycleScope.launch {
-
-                    status.value =
-                        "🧠 Processing memory..."
-
-                    val saved =
-                        memoryAssistant.remember(
-                            spokenText
-                        )
-
-                    saved
-                        .onSuccess {
-
-                            status.value =
-                                "✅ Memory saved"
-                        }
-                        .onFailure { error ->
-
-                            status.value =
-                                "❌ Memory failed: " +
-                                        error.message
-                        }
-                }
-            }
-        )
-    }
-
-    /*
-     * Ask SecondMemory a question.
-     */
-
-    private fun askMemoryByVoice() {
-
-        speechRecognizer.startListening(
-
-            onStatus = { message ->
-
-                status.value =
-                    message
-            },
-
-            onResult = { question ->
-
-                result.value =
-                    question
-
-                lifecycleScope.launch {
-
-                    status.value =
-                        "🧠 Searching memory..."
-
-                    val response =
-                        memoryAssistant
-                            .answerQuestion(
-                                question
-                            )
-
-                    response
-                        .onSuccess { answer ->
-
-                            result.value =
-                                answer
-
-                            status.value =
-                                "🔊 Speaking..."
-
-                            memoryAssistant
-                                .speak(answer)
-                        }
-                        .onFailure { error ->
-
-                            status.value =
-                                "❌ Assistant error: " +
-                                        error.message
-                        }
-                }
-            }
-        )
-    }
-
     override fun onDestroy() {
-
-        speechRecognizer.destroy()
 
         textToSpeech.shutdown()
 
         modelManager.close()
+
         super.onDestroy()
     }
 }
