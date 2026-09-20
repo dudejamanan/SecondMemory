@@ -60,21 +60,18 @@ class LocalSpeechRecognizer(
 
                 override fun onError(error: Int) {
                     onStatus("STT error: $error")
+
+                    recognizer?.cancel()
                 }
-
                 override fun onResults(results: Bundle?) {
-
                     val matches =
                         results?.getStringArrayList(
                             SpeechRecognizer.RESULTS_RECOGNITION
                         )
 
                     if (!matches.isNullOrEmpty()) {
-
                         onResult(matches[0])
-
                     } else {
-
                         onStatus("No speech detected")
                     }
                 }

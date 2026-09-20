@@ -13,11 +13,13 @@ class MemoryViewModel(
     private val speechRecognizer: LocalSpeechRecognizer
 ) : ViewModel() {
 
-    private val _status =
-        MutableStateFlow("Starting...")
+    private val _state =
+        MutableStateFlow<AssistantState>(
+            AssistantState.Starting
+        )
 
-    val status: StateFlow<String> =
-        _status.asStateFlow()
+    val state: StateFlow<AssistantState> =
+        _state.asStateFlow()
 
     private val _result =
         MutableStateFlow("")
@@ -25,42 +27,70 @@ class MemoryViewModel(
     val result: StateFlow<String> =
         _result.asStateFlow()
 
+    fun setLoadingStatus() {
+
+        _state.value =
+            AssistantState.LoadingAI
+    }
+
+    fun setReadyStatus() {
+
+        _state.value =
+            AssistantState.Ready
+    }
+
+    fun setErrorStatus(
+        message: String
+    ) {
+
+        _state.value =
+            AssistantState.Error(message)
+    }
+
     fun remember() {
+        if (!canStartListening()) return
 
         speechRecognizer.startListening(
-
             onStatus = { message ->
+                when {
+                    message.contains("Speak now", ignoreCase = true) ||
+                            message.contains("Listening", ignoreCase = true) -> {
+                        _state.value = AssistantState.Listening
+                    }
 
-                _status.value =
-                    message
+                    message.contains("Processing", ignoreCase = true) -> {
+                        _state.value = AssistantState.ProcessingMemory
+                    }
+
+                    message.contains("error", ignoreCase = true) ||
+                            message.contains("unavailable", ignoreCase = true) ||
+                            message.contains("NOT available", ignoreCase = true) -> {
+                        _state.value = AssistantState.Error(message)
+                    }
+
+                    message.contains("No speech detected", ignoreCase = true) -> {
+                        _state.value = AssistantState.Error(message)
+                    }
+                }
             },
 
             onResult = { spokenText ->
-
-                _result.value =
-                    spokenText
+                _result.value = spokenText
 
                 viewModelScope.launch {
+                    _state.value = AssistantState.ProcessingMemory
 
-                    _status.value =
-                        "🧠 Processing memory..."
-
-                    val saved =
-                        assistant.remember(
-                            spokenText
-                        )
+                    val saved = assistant.remember(spokenText)
 
                     saved
                         .onSuccess {
-
-                            _status.value =
-                                "✅ Memory saved"
+                            _state.value = AssistantState.Ready
                         }
                         .onFailure { error ->
-
-                            _status.value =
-                                "❌ Memory failed: " +
-                                        error.message
+                            _state.value =
+                                AssistantState.Error(
+                                    error.message ?: "Memory save failed"
+                                )
                         }
                 }
             }
@@ -68,72 +98,79 @@ class MemoryViewModel(
     }
 
     fun askMemory() {
+        if (!canStartListening()) return
 
         speechRecognizer.startListening(
-
             onStatus = { message ->
+                when {
+                    message.contains("Speak now", ignoreCase = true) ||
+                            message.contains("Listening", ignoreCase = true) -> {
+                        _state.value = AssistantState.Listening
+                    }
 
-                _status.value =
-                    message
+                    message.contains("Processing", ignoreCase = true) -> {
+                        _state.value = AssistantState.SearchingMemory
+                    }
+
+                    message.contains("error", ignoreCase = true) ||
+                            message.contains("unavailable", ignoreCase = true) ||
+                            message.contains("NOT available", ignoreCase = true) -> {
+                        _state.value = AssistantState.Error(message)
+                    }
+
+                    message.contains("No speech detected", ignoreCase = true) -> {
+                        _state.value = AssistantState.Error(message)
+                    }
+                }
             },
 
             onResult = { question ->
-
-                _result.value =
-                    question
+                _result.value = question
 
                 viewModelScope.launch {
-
-                    _status.value =
-                        "🧠 Searching memory..."
+                    _state.value = AssistantState.SearchingMemory
 
                     val response =
-                        assistant.answerQuestion(
-                            question
-                        )
+                        assistant.answerQuestion(question)
 
                     response
                         .onSuccess { answer ->
+                            _result.value = answer
 
-                            _result.value =
-                                answer
+                            _state.value = AssistantState.Speaking
 
-                            _status.value =
-                                "🔊 Speaking..."
+                            assistant.speak(answer)
 
-                            assistant.speak(
-                                answer
-                            )
+                            _state.value = AssistantState.Ready
                         }
                         .onFailure { error ->
-
-                            _status.value =
-                                "❌ Assistant error: " +
-                                        error.message
+                            _state.value =
+                                AssistantState.Error(
+                                    error.message ?: "Assistant error"
+                                )
                         }
                 }
             }
         )
     }
-    fun setLoadingStatus() {
+    private fun canStartListening(): Boolean {
 
-        _status.value =
-            "🧠 Loading local AI..."
+        return when (
+            _state.value
+        ) {
+
+            AssistantState.Ready,
+            is AssistantState.Error -> true
+
+            else -> false
+        }
     }
 
-    fun setReadyStatus() {
+    fun clearResult() {
 
-        _status.value =
-            "✅ Second Memory ready"
+        _result.value = ""
     }
 
-    fun setErrorStatus(
-        message: String
-    ) {
-
-        _status.value =
-            "❌ AI initialization failed: $message"
-    }
     override fun onCleared() {
 
         speechRecognizer.destroy()

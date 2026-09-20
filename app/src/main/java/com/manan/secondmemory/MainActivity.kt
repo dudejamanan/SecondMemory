@@ -18,12 +18,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
-import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
-
 import com.manan.secondmemory.ai.ModelManager
+import com.manan.secondmemory.assistant.AssistantState
 import com.manan.secondmemory.assistant.MemoryAssistant
 import com.manan.secondmemory.assistant.MemoryViewModel
+import com.manan.secondmemory.assistant.MemoryViewModelFactory
 import com.manan.secondmemory.data.DatabaseProvider
 import com.manan.secondmemory.data.MemoryRepository
 import com.manan.secondmemory.speech.LocalSpeechRecognizer
@@ -31,8 +31,6 @@ import com.manan.secondmemory.speech.LocalTextToSpeech
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-
-import com.manan.secondmemory.assistant.MemoryViewModelFactory
 
 class MainActivity : ComponentActivity() {
 
@@ -48,8 +46,8 @@ class MainActivity : ComponentActivity() {
         ) { granted ->
 
             if (!granted) {
-                // ViewModel state will continue to show
-                // the previous status.
+                // Permission denied.
+                // The UI state remains unchanged.
             }
         }
 
@@ -111,32 +109,29 @@ class MainActivity : ComponentActivity() {
             )[MemoryViewModel::class.java]
 
         /*
-         * Initialize local AI.
+         * Initialize local AI
          */
 
         CoroutineScope(
             Dispatchers.Main
         ).launch {
 
-            memoryViewModel
-                .setLoadingStatus()
+            memoryViewModel.setLoadingStatus()
 
-            val result =
+            val initialization =
                 modelManager.initialize()
 
-            result
+            initialization
                 .onSuccess {
 
-                    memoryViewModel
-                        .setReadyStatus()
+                    memoryViewModel.setReadyStatus()
                 }
                 .onFailure { error ->
 
-                    memoryViewModel
-                        .setErrorStatus(
-                            error.message
-                                ?: "AI initialization failed"
-                        )
+                    memoryViewModel.setErrorStatus(
+                        error.message
+                            ?: "AI initialization failed"
+                    )
                 }
         }
 
@@ -146,14 +141,60 @@ class MainActivity : ComponentActivity() {
 
         setContent {
 
-            val status by
-            memoryViewModel.status
+            val state by
+            memoryViewModel.state
                 .collectAsState()
 
             val result by
             memoryViewModel.result
                 .collectAsState()
 
+            /*
+             * Convert the internal state
+             * into user-facing text.
+             */
+
+            val currentState = state
+
+            val statusText =
+                when (currentState) {
+                    AssistantState.Starting ->
+                        "Starting..."
+
+                    AssistantState.LoadingAI ->
+                        "🧠 Loading local AI..."
+
+                    AssistantState.Ready ->
+                        "✅ Second Memory ready"
+
+                    AssistantState.Listening ->
+                        "🎙️ Listening..."
+
+                    AssistantState.ProcessingMemory ->
+                        "🧠 Processing memory..."
+
+                    AssistantState.SearchingMemory ->
+                        "🔍 Searching memory..."
+
+                    AssistantState.Speaking ->
+                        "🔊 Speaking..."
+
+                    is AssistantState.Error ->
+                        "❌ ${currentState.message}"
+                }
+
+            /*
+             * The assistant can only start a new
+             * operation when it is ready or recovering
+             * from an error.
+             */
+
+            val canInteract =
+                when (state) {
+                    AssistantState.Ready -> true
+                    is AssistantState.Error -> true
+                    else -> false
+                }
             Column(
                 modifier =
                     Modifier
@@ -172,7 +213,7 @@ class MainActivity : ComponentActivity() {
                 )
 
                 Text(
-                    text = status,
+                    text = statusText,
                     modifier =
                         Modifier.padding(20.dp)
                 )
@@ -186,7 +227,13 @@ class MainActivity : ComponentActivity() {
                     )
                 }
 
+                /*
+                 * REMEMBER
+                 */
+
                 Button(
+                    enabled = canInteract,
+
                     onClick = {
 
                         if (
@@ -204,8 +251,7 @@ class MainActivity : ComponentActivity() {
 
                         } else {
 
-                            memoryViewModel
-                                .remember()
+                            memoryViewModel.remember()
                         }
                     }
                 ) {
@@ -215,7 +261,13 @@ class MainActivity : ComponentActivity() {
                     )
                 }
 
+                /*
+                 * ASK MEMORY
+                 */
+
                 Button(
+                    enabled = canInteract,
+
                     onClick = {
 
                         if (
@@ -233,8 +285,7 @@ class MainActivity : ComponentActivity() {
 
                         } else {
 
-                            memoryViewModel
-                                .askMemory()
+                            memoryViewModel.askMemory()
                         }
                     },
 
