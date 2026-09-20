@@ -139,9 +139,18 @@ class MemoryViewModel(
 
                             _state.value = AssistantState.Speaking
 
-                            assistant.speak(answer)
+                            val spoken = assistant.speak(answer)
 
-                            _state.value = AssistantState.Ready
+                            spoken
+                                .onSuccess {
+                                    _state.value = AssistantState.Ready
+                                }
+                                .onFailure { error ->
+                                    _state.value =
+                                        AssistantState.Error(
+                                            error.message ?: "Text-to-Speech failed"
+                                        )
+                                }
                         }
                         .onFailure { error ->
                             _state.value =

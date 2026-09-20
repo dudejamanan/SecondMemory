@@ -227,10 +227,13 @@ class MemoryAssistant(
         }
     }
 
-    fun speak(text: String) {
-
-        if (text.isNotBlank()) {
-            tts.speak(text)
+    suspend fun speak(text: String): Result<Unit> {
+        if (text.isBlank()) {
+            return Result.failure(
+                IllegalArgumentException("Cannot speak empty text")
+            )
         }
+
+        return tts.speak(text)
     }
 }
